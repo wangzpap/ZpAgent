@@ -1,14 +1,12 @@
 <template>
-  <dialog ref="dialog" class="metrics" aria-labelledby="metrics-title"
-          @cancel.prevent="$emit('close')" @click.self="outsideClick">
+  <main class="metrics" aria-labelledby="metrics-title">
     <div class="sheet">
       <header>
         <div>
           <button v-if="selected" class="back" @click="selected = null">← 工具调用统计</button>
-          <h2 id="metrics-title">{{ selected?.display_name || '工具调用统计' }}</h2>
+          <h1 id="metrics-title">{{ selected?.display_name || '工具调用统计' }}</h1>
           <p v-if="selected">{{ selected.server || '内置工具' }} · {{ selected.name }}</p>
         </div>
-        <button class="close" aria-label="关闭统计面板" @click="$emit('close')">×</button>
       </header>
       <div class="toolbar">
         <div class="periods" aria-label="时间范围">
@@ -57,20 +55,13 @@
           <span>第 {{ page + 1 }} 页</span><button :disabled="!history.has_more" @click="page++">下一页</button></div>
       </template>
     </div>
-  </dialog>
+  </main>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { fetchToolMetrics, fetchToolRuns } from '../api/index.js'
 
-const emit = defineEmits(['close'])
-const dialog = ref(null)
-onMounted(() => dialog.value.showModal())
-function outsideClick(event) {
-  const rect = dialog.value.getBoundingClientRect()
-  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) emit('close')
-}
 const periods = [[24, '24 小时'], [168, '7 天'], [720, '30 天']]
 const labels = { success: '成功', failed: '失败', cancelled: '已取消', unconfirmed: '结果待确认' }
 const hours = ref(24), page = ref(0), revision = ref(0)
@@ -115,19 +106,19 @@ const date = seconds => new Date(seconds * 1000).toLocaleString('zh-CN', { hour1
 </script>
 
 <style scoped>
-.metrics { margin: auto; width: min(920px, 95vw); max-height: 88vh; padding: 0; color: var(--text-primary); background: var(--bg-main);
-  border: 1px solid var(--border-light); border-radius: 18px; box-shadow: var(--shadow-float); color-scheme: dark; }
-.metrics::backdrop { background: rgb(6 9 14 / 75%); backdrop-filter: blur(5px); }
-.sheet { padding: clamp(18px, 4vw, 38px); background: radial-gradient(ellipse at top right, #33302a66, transparent 52%); }
+.metrics {
+  flex: 1; min-height: 0; overflow: auto; color-scheme: dark;
+  background: radial-gradient(ellipse at top right, #33302a55, transparent 60%), var(--bg-main);
+}
+.sheet { max-width: 1200px; margin: 0 auto; padding: clamp(20px, 4vw, 56px) clamp(16px, 4vw, 48px); }
 header,.toolbar,.list-head,.pager,.filters { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 header { align-items: flex-start; }
-h2 { font-size: clamp(23px, 3vw, 30px); letter-spacing: -.04em; }
+h1 { font-size: clamp(23px, 3vw, 30px); letter-spacing: -.04em; }
 header p,.list-head span,.pager span { margin-top: 6px; font-size: 13px; color: var(--text-secondary); }
 button,select { color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 button { border: 0; background: transparent; }
 button:focus-visible,select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.close,.refresh,.pager button,select { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 8px; padding: 7px 11px; }
-.close { font-size: 20px; line-height: 20px; }
+.refresh,.pager button,select { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 8px; padding: 7px 11px; }
 .toolbar { margin: 26px 0 18px; }
 .periods { display: flex; padding: 3px; background: var(--bg-base); border-radius: 9px; }
 .periods button { padding: 6px 12px; color: var(--text-secondary); border-radius: 6px; }

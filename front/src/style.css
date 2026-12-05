@@ -82,11 +82,42 @@ html, body {
 
 /* ---- 全局布局 ---- */
 .app-container {
-  display: flex;
+  --nav-height: 58px;
   height: 100vh;
+  height: 100dvh;
+  padding-top: var(--nav-height);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
+.app-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: var(--nav-height);
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 4vw, 56px);
+  padding-inline: clamp(16px, 3vw, 36px);
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.wordmark { color: var(--text-primary); text-decoration: none; font-weight: 750; font-size: 22px; letter-spacing: -.6px; }
+.wordmark span { color: var(--accent); }
+.page-links { display: flex; align-self: stretch; gap: clamp(12px, 2vw, 26px); }
+.page-links a {
+  position: relative; display: flex; align-items: center; padding-inline: 4px;
+  text-decoration: none; font-size: 14px; font-weight: 550; color: var(--text-secondary);
+}
+.page-links a:hover, .page-links a[aria-current] { color: var(--accent); }
+.page-links a[aria-current]::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 3px;
+  border-radius: 3px 3px 0 0; background: var(--accent);
+}
+.app-bar a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chat-page { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 /* ============================================
    侧边栏
    ============================================ */
@@ -111,51 +142,6 @@ html, body {
 }
 
 .sidebar > * {
-  position: relative;
-  z-index: 1;
-}
-
-.sidebar-header {
-  padding: 32px 24px 24px;
-  border-bottom: 1px solid var(--border);
-  position: relative;
-  overflow: hidden;
-}
-
-.sidebar-header::after {
-  content: '';
-  position: absolute;
-  top: -20px;
-  left: -20px;
-  right: -40px;
-  height: 120px;
-  background: radial-gradient(ellipse at top left, var(--accent-dim) 0%, transparent 65%);
-  pointer-events: none;
-}
-
-.sidebar-header h1 {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: 0.3px;
-  position: relative;
-  z-index: 1;
-}
-
-.sidebar-header h1 span {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 80%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.sidebar-header p {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  margin-top: 8px;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  font-weight: 500;
   position: relative;
   z-index: 1;
 }
@@ -1031,8 +1017,6 @@ button:focus-visible {
     width: 72px;
     min-width: 72px;
   }
-  .sidebar-header h1,
-  .sidebar-header p,
   .new-chat-btn span,
   .conv-item .title,
   .sidebar-footer {
