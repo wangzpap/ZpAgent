@@ -25,6 +25,7 @@ import json
 from datetime import datetime, timezone, timedelta
 
 from langchain.tools import tool
+from langchain_core.tools import ToolException
 
 
 @tool
@@ -94,13 +95,12 @@ def base64_tool(text: str, operation: str = "encode") -> str:
                 ensure_ascii=False,
             )
         else:
-            return json.dumps(
-                {"error": f"不支持的操作类型: {operation}，请使用 encode 或 decode"},
-                ensure_ascii=False,
-            )
+            raise ValueError(f"不支持的操作类型: {operation}，请使用 encode 或 decode")
     except Exception as e:
-        return json.dumps({"error": f"操作失败：{str(e)}"}, ensure_ascii=False)
+        raise ToolException(json.dumps({"error": f"操作失败：{e}"}, ensure_ascii=False)) from e
 
+
+base64_tool.handle_tool_error = True
 
 # 所有内置工具列表，供 ToolRegistry 批量注册
 # 装饰器 @tool 把函数变成了 BaseTool 对象，所以这个列表里装的是工具对象而非普通函数

@@ -28,7 +28,8 @@
 
 切换后端：
     在 .env 文件中设置：
-      CHECKPOINT_BACKEND=memory    # 内存（默认，开发用）
+      CHECKPOINT_BACKEND=sqlite    # 本地 SQLite（默认）
+      CHECKPOINT_BACKEND=memory    # 内存（开发用）
       CHECKPOINT_BACKEND=mysql     # MySQL 持久化（生产用，复用 MYSQL_* 配置）
 """
 
@@ -37,6 +38,7 @@ import logging
 # 导入抽象基类和所有具体实现
 from checkpoint.base import CheckpointStore
 from checkpoint.memory_store import InMemoryCheckpointStore
+from checkpoint.sqlite_store import SQLiteCheckpointStore
 from checkpoint.mysql_store import MySQLCheckpointStore
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "CheckpointStore",             # 抽象基类（策略接口）
     "InMemoryCheckpointStore",     # 内存实现（具体策略 A）
+    "SQLiteCheckpointStore",
     "MySQLCheckpointStore",        # MySQL 实现（具体策略 B）
     "create_checkpoint_store",     # 工厂函数
 ]
@@ -55,7 +58,8 @@ def create_checkpoint_store() -> CheckpointStore:
     工厂函数：根据配置创建具体的检查点存储实例
 
     读取配置项 CHECKPOINT_BACKEND 决定使用哪种后端：
-      - "memory"（默认）: 内存存储，开发调试用，重启丢失
+      - "memory": 内存存储，开发调试用，重启丢失
+      - "sqlite"（默认）: SQLite 本地持久化
       - "mysql": MySQL 存储，生产环境用，数据持久化
                  复用 MYSQL_HOST/MYSQL_PORT 等配置（与 conversation 模块共用同一个 MySQL 实例）
 
@@ -70,6 +74,9 @@ def create_checkpoint_store() -> CheckpointStore:
 
     backend = settings.CHECKPOINT_BACKEND.lower()
     logger.info("[CheckpointStore] 创建存储后端: %s", backend)
+
+    if backend == "sqlite":
+        return SQLiteCheckpointStore()
 
     if backend == "memory":
         return InMemoryCheckpointStore()
@@ -87,6 +94,5 @@ def create_checkpoint_store() -> CheckpointStore:
     else:
         raise ValueError(
             f"不支持的检查点存储后端: '{backend}'。"
-            f"可选值: 'memory'（内存）, 'mysql'（MySQL 持久化）。"
-            f"请在 .env 文件中设置 CHECKPOINT_BACKEND=memory 或 CHECKPOINT_BACKEND=mysql"
+            f"可选值: 'sqlite'（本地持久化）, 'memory'（内存）, 'mysql'（MySQL 持久化）。"
         )

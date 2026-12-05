@@ -1,0 +1,123 @@
+import json
+import sys
+import tempfile
+from contextlib import ExitStack
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
+
+from agent import ReActAgent
+from config import settings
+
+
+class ScriptedModel(FakeMessagesListChatModel):
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+async def collect(stream):
+    events = [event async for event in stream]
+    errors = [event for event in events if event["type"] == "error"]
+    if errors:
+        raise AssertionError(errors)
+    return events
+
+
+class SQLiteMetricsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_results_and_approval_across_restart(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        folder = stack.enter_context(tempfile.TemporaryDirectory())
+        for field, value in {
+            "SQLITE_PATH": str(Path(folder) / "test.db"),
+            "CONVERSATION_BACKEND": "sqlite",
+            "CHECKPOINT_BACKEND": "sqlite",
+            "MCP_CONFIG_PATH": str(Path(folder) / "unused.json"),
+            "SUMMARY_ENABLED": False,
+        }.items():
+            stack.enter_context(patch.object(settings, field, value))
+        responses = [
+            AIMessage(content="", tool_calls=[
+                {"name": "base64_tool", "args": {"text": "test"}, "id": "valid"},
+                {"name": "base64_tool", "args": {"text": "a", "operation": "decode"}, "id": "invalid"},
+            ]),
+            AIMessage(content="", tool_calls=[{"name": "get_datetime", "args": {}, "id": "time"}]),
+            AIMessage(content="完成"),
+        ]
+        model = ScriptedModel(responses=responses)
+        stack.enter_context(patch("agent.graph.create_llm", return_value=model))
+        agent = ReActAgent()
+        await agent.initialize()
+        try:
+            events = await collect(agent.run({"message": "执行", "selected_tools": ["get_datetime", "base64_tool"]}))
+            conversation = events[0]["data"]["conversation_id"]
+            self.assertIn("approval_required", [event["type"] for event in events])
+            await agent.registry.pin(conversation)
+            summary = {r["name"]: r for r in await agent.metrics.summary(24, agent.get_tool_info_list(), agent.tool_registry.tool_sources())}
+            self.assertEqual(summary["get_datetime"]["calls"], 0)
+            row = summary["base64_tool"]
+            self.assertEqual((row["calls"], row["successes"], row["failures"]), (2, 1, 1))
+            runs = await agent.metrics.history("base64_tool", "", 24, 0)
+            self.assertEqual(row["p95_ms"], max(r["duration_ms"] for r in runs["items"]))
+        finally:
+            await agent.close()
+
+        agent = ReActAgent()
+        await agent.initialize()
+        try:
+            history = await agent.get_history(conversation)
+            self.assertTrue(history["pinned_at"])
+            self.assertTrue(history["pending_actions"])
+            await collect(agent.resume(conversation, [{"type": "approve"}]))
+            runs = await agent.metrics.history("get_datetime", "", 24, 0)
+            self.assertEqual([r["status"] for r in runs["items"]], ["success"])
+            self.assertTrue(await agent.delete_conversation(conversation))
+            self.assertIsNone(await agent.get_history(conversation))
+        finally:
+            await agent.close()
+
+    async def test_mcp_approval_rejection_and_server_error(self):
+        with ExitStack() as stack:
+            folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            server = folder / "metrics_example.py"
+            server.write_text(
+                'from mcp.server.fastmcp import FastMCP\n'
+                'mcp = FastMCP("example")\n'
+                '@mcp.tool()\n'
+                'def lookup() -> str:\n'
+                '    """Look up a sample."""\n'
+                '    raise ValueError("sample missing")\n'
+                'mcp.run()\n'
+            )
+            config_file = folder / "mcp.json"
+            config_file.write_text(json.dumps({"mcpServers": {"local-example": {
+                "transport": "stdio", "command": sys.executable, "args": [str(server)]
+            }}}))
+            for field, value in {
+                "SQLITE_PATH": str(folder / "test.db"), "MCP_CONFIG_PATH": str(config_file),
+                "CONVERSATION_BACKEND": "sqlite", "CHECKPOINT_BACKEND": "sqlite", "SUMMARY_ENABLED": False,
+            }.items():
+                stack.enter_context(patch.object(settings, field, value))
+            agent = ReActAgent()
+            await agent.initialize()
+            try:
+                for decision in ["reject", "approve"]:
+                    model = ScriptedModel(responses=[
+                        AIMessage(content="", tool_calls=[{"name": "lookup", "args": {}, "id": "lookup1"}]),
+                        AIMessage(content="完成"),
+                    ])
+                    with patch("agent.graph.create_llm", return_value=model):
+                        events = await collect(agent.run({"message": "查询", "selected_tools": ["lookup"]}))
+                        self.assertIn("approval_required", [event["type"] for event in events])
+                        conversation = events[0]["data"]["conversation_id"]
+                        # The adapter may propagate the tool exception to the graph.
+                        resumed = [e async for e in agent.resume(conversation, [{"type": decision}])]
+                        self.assertTrue(resumed)
+                    rows = await agent.metrics.history("lookup", "local-example", 24, 0)
+                    expected = [] if decision == "reject" else ["failed"]
+                    self.assertEqual([r["status"] for r in rows["items"]], expected)
+            finally:
+                await agent.close()

@@ -329,3 +329,12 @@ export async function chatStream(payload, onEvent, signal) {
     }
   }
 }
+
+export async function fetchToolMetrics(hours) {
+  return (await request(`${BASE}/tool-metrics?${new URLSearchParams({ hours })}`)).data
+}
+
+export async function fetchToolRuns({ name, server }, hours, offset) {
+  const params = new URLSearchParams({ name, server, hours, offset })
+  return (await request(`${BASE}/tool-metrics/runs?${params}`)).data
+}

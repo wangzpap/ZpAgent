@@ -28,6 +28,7 @@ from agent import ReActAgent
 from config import settings
 from entity.common.api_response import ApiResponse
 from routers.api import router
+from routers.tool_metrics_api import router as tool_metrics_router
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 # 降低第三方库的日志级别，避免刷屏（只看 WARNING 及以上）
-for _noisy in ("httpx", "httpcore", "openai", "urllib3", "asyncio", "langchain", "langgraph"):
+for _noisy in ("httpx", "httpcore", "openai", "urllib3", "aiosqlite", "asyncio", "langchain", "langgraph"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 # os.getenv(key, default) 从系统环境变量中读取值，读不到则用 default
@@ -115,9 +116,10 @@ app.add_middleware(
     allow_headers=["*"],      # 允许所有 HTTP 请求头
 )
 
-# 注册路由：把 routers/api.py 中定义的所有 API 路由挂载到这个 FastAPI 应用上
+# 注册业务路由与工具调用统计路由
 # 类似 Express.js 的 app.use('/api', router) 或 Spring 的 @RequestMapping
 app.include_router(router)
+app.include_router(tool_metrics_router)
 
 
 # ---- 全局异常处理器 ----

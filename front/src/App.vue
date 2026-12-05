@@ -17,43 +17,54 @@
 -->
 <template>
   <div class="app-container">
-    <!-- 侧边栏：会话列表 -->
-    <ConversationList
-      :conversations="conversations"
-      :current-id="currentConversationId"
-      @select="selectConversation"
-      @new-chat="newChat"
-      @delete="handleDeleteConversation"
-      @rename="handleRenameConversation"
-      @pin="handlePinConversation"
-      @unpin="handleUnpinConversation"
-    />
-
-    <!-- 主区域：聊天视图（含消息列表 + 输入框 + 工具选择器） -->
-    <div class="main-area">
-      <ChatView
-        :messages="messages"
-        :is-loading="isLoading"
-        :tools="availableTools"
-        :selected-tools="selectedTools"
-        :conversation-id="currentConversationId"
-        :prefill-text="prefillText"
-        :pending-actions="pendingActions"
-        @send="sendMessage"
-        @toggle-tool="toggleTool"
-        @reload-tools="handleReloadTools"
-        @clear-history="handleClearHistory"
-        @delete-message="handleDeleteMessage"
-        @rewind="handleRewind"
-        @approval-submit="handleApprovalSubmit"
+    <header class="app-bar">
+      <a href="#chat" class="wordmark" aria-label="ZpAgent 对话首页">Zp<span>Agent</span></a>
+      <nav aria-label="主导航" class="page-links">
+        <a href="#chat" :aria-current="isMetricsPage ? null : 'page'">对话</a>
+        <a href="#tool-metrics" :aria-current="isMetricsPage ? 'page' : null">工具调用统计</a>
+      </nav>
+    </header>
+    <main v-show="!isMetricsPage" class="chat-page" aria-label="对话">
+      <!-- 侧边栏：会话列表 -->
+      <ConversationList
+        :conversations="conversations"
+        :current-id="currentConversationId"
+        @select="selectConversation"
+        @new-chat="newChat"
+        @delete="handleDeleteConversation"
+        @rename="handleRenameConversation"
+        @pin="handlePinConversation"
+        @unpin="handleUnpinConversation"
       />
-    </div>
+
+      <!-- 主区域：聊天视图（含消息列表 + 输入框 + 工具选择器） -->
+      <div class="main-area">
+        <ChatView
+          :messages="messages"
+          :is-loading="isLoading"
+          :tools="availableTools"
+          :selected-tools="selectedTools"
+          :conversation-id="currentConversationId"
+          :prefill-text="prefillText"
+          :pending-actions="pendingActions"
+          @send="sendMessage"
+          @toggle-tool="toggleTool"
+          @reload-tools="handleReloadTools"
+          @clear-history="handleClearHistory"
+          @delete-message="handleDeleteMessage"
+          @rewind="handleRewind"
+          @approval-submit="handleApprovalSubmit"
+        />
+      </div>
+    </main>
+    <ToolMetrics v-if="isMetricsPage" />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import ConversationList from './components/ConversationList.vue'
+import ToolMetrics from './views/ToolMetrics.vue'
 import ChatView from './views/ChatView.vue'
 import {
   fetchConversations,
@@ -74,6 +85,11 @@ import { registerToolDisplayNames } from './utils/index.js'
 // ============================================
 // 响应式状态
 // ============================================
+const isMetricsPage = ref(location.hash === '#tool-metrics')
+function syncPage() { isMetricsPage.value = location.hash === '#tool-metrics' }
+onMounted(() => window.addEventListener('hashchange', syncPage))
+onBeforeUnmount(() => window.removeEventListener('hashchange', syncPage))
+
 const conversations = ref([])          // 会话列表
 const currentConversationId = ref(null) // 当前选中的会话 ID
 const messages = ref([])               // 当前会话的消息列表

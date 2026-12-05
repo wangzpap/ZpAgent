@@ -8,22 +8,13 @@
 -->
 <template>
   <aside class="sidebar">
-    <!-- 品牌标题 -->
-    <div class="sidebar-header">
-      <div class="brand-row">
-        <h1>Zp<span>Agent</span></h1>
-        <div class="status-dot" title="Online"></div>
-      </div>
-      <p>ReAct Intelligent Agent</p>
-    </div>
-
     <!-- 新建对话按钮 -->
-    <button class="new-chat-btn" @click="$emit('new-chat')">
+    <button aria-label="新建对话" title="新建对话" class="new-chat-btn" @click="$emit('new-chat')">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
         <line x1="12" y1="5" x2="12" y2="19"/>
         <line x1="5" y1="12" x2="19" y2="12"/>
       </svg>
-      新建对话
+      <span>新建对话</span>
     </button>
 
     <!-- 会话列表 -->
@@ -115,8 +106,7 @@
 
     <!-- 底部信息 + 设置按钮 -->
     <div class="sidebar-footer">
-      <span class="version-text">ZpAgent</span>
-      <button class="settings-btn" @click="showSettings = true" title="系统设置">
+      <button class="settings-btn" @click="showSettings = true" title="系统设置" aria-label="系统设置">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
@@ -276,26 +266,6 @@ function handleTogglePin(conv) {
 </script>
 
 <style scoped>
-.brand-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 8px var(--success-glow);
-  animation: pulse-status 2.5s ease-in-out infinite;
-}
-
-@keyframes pulse-status {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.9); }
-}
-
 .new-chat-btn {
   display: flex;
   align-items: center;
@@ -423,12 +393,6 @@ function handleTogglePin(conv) {
 
 .sidebar-footer:hover {
   opacity: 1;
-}
-
-.version-text {
-  font-size: 11px;
-  color: var(--text-primary);
-  font-weight: 500;
 }
 
 .settings-btn {

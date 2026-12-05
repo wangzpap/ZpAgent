@@ -8,12 +8,24 @@
 - **SSE 流式输出**：逐 token 实时推送，打字机效果呈现回答
 - **动态工具选择**：前端可按需勾选启用/禁用的工具，支持内置工具 + MCP 外部工具
 - **Human-in-the-Loop**：敏感工具需用户审批后执行，支持批准/编辑/拒绝/自行回复
-- **多轮会话记忆**：双层存储架构（元数据 + 对话状态），支持 InMemory / MySQL 后端切换
+- **多轮会话记忆**：双层存储架构（元数据 + 对话状态），支持 SQLite / InMemory / MySQL 后端切换
 - **会话顶置**：重要会话可通过三点菜单顶置到列表顶部，支持多会话顶置、顶置排序和取消顶置
 - **消息删除与回退**：用户消息支持"删除"（级联删除该消息及后续所有消息）和"回退"（删除后回填输入框重新编辑），保证对话上下文一致
 - **MCP 工具扩展**：通过 `mcp_servers.json` 配置加载外部 MCP 工具服务
 - **页面配置大模型**：前端设置面板直接修改 API 地址、密钥和模型名称，保存后热重载立即生效，无需重启服务
 - **对话压缩（摘要中间件）**：长对话历史 token 超过阈值时自动将早期消息压缩为摘要，保留主线、减少上下文占用，可配置触发阈值、保留消息数及摘要专用模型
+
+## 工具调用统计与本地存储
+
+顶部导航中的「工具调用统计」页面支持按时间范围与 MCP 服务筛选，点击工具可查看逐次执行记录。
+调用次数以实际执行为准，审批拒绝不会增加次数。成功率为成功数除以成功与失败之和，
+取消和结果待确认单列。平均耗时与 P95 基于有耗时记录的调用，包含 MCP 网络往返。
+
+默认使用 SQLite。升级已有环境时，在 `back/.env` 中设置
+`CONVERSATION_BACKEND=sqlite`、`CHECKPOINT_BACKEND=sqlite`，再重启服务。
+会话、LangGraph 检查点和工具记录按表保存在 `back/data/zpagent.db`。
+数据库切换从目标库读取数据，历史数据迁移需单独处理。
+会话和检查点仍可分别选择 `mysql` 或 `memory`，工具记录始终保存在 SQLite。
 
 ## 界面预览
 
@@ -131,7 +143,7 @@ ZpAgent/
 | LLM API | OpenAI 兼容 | — | DeepSeek / 智谱 / Moonshot / OpenAI 等 |
 | 流式传输 | SSE | — | Server-Sent Events 逐 token 实时输出 |
 | 前端框架 | Vue 3 + Vite | 3.5+ / 5.4+ | Composition API + 快速热更新 |
-| 会话记忆 | 双层存储 | — | 元数据（conversation）+ 对话状态（checkpoint），支持 InMemory / MySQL |
+| 会话记忆 | 双层存储 | — | 元数据（conversation）+ 对话状态（checkpoint），支持 SQLite / InMemory / MySQL |
 
 ## 快速启动（推荐）
 
@@ -304,8 +316,9 @@ npm run dev
 | `SUMMARY_MESSAGES_TO_KEEP` | 摘要后保留最近消息条数 | `20` |
 | `HOST` | 服务监听地址 | `0.0.0.0` |
 | `PORT` | 服务端口 | `8000` |
-| `CONVERSATION_BACKEND` | 会话元数据存储后端 | `memory` |
-| `CHECKPOINT_BACKEND` | 对话状态存储后端 | `memory` |
+| `CONVERSATION_BACKEND` | 会话元数据存储后端 | `sqlite` |
+| `CHECKPOINT_BACKEND` | 对话状态存储后端 | `sqlite` |
+| `SQLITE_PATH` | 本地数据库路径（相对 back 或绝对路径） | `data/zpagent.db` |
 | `MYSQL_HOST` | MySQL 主机地址 | `localhost` |
 | `MYSQL_PORT` | MySQL 端口 | `3306` |
 | `MYSQL_USER` | MySQL 用户名 | `root` |
