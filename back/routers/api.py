@@ -33,7 +33,7 @@ import logging
 
 # APIRouter: FastAPI 的路由分组工具（类似 Express 的 Router 或 Spring 的 @RequestMapping 前缀）
 # Request: FastAPI 的请求对象，可以访问 app.state 等上下文数据
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 # StreamingResponse: 流式 HTTP 响应，服务器可以逐块推送数据（而非一次性返回）
 from fastapi.responses import StreamingResponse
 
@@ -496,14 +496,3 @@ async def save_middleware_config(request: MiddlewareConfigRequest):
         return ApiResponse.ok(msg="中间件配置已保存并立即生效")
     except FileNotFoundError as e:
         return ApiResponse.fail(404, str(e))
-
-@router.get("/tool-metrics")
-async def tool_metrics(request: Request, hours: int = Query(24, ge=1, le=720)):
-    agent = request.app.state.agent
-    return ApiResponse.ok(await agent.metrics.summary(hours, agent.get_tool_info_list(), agent.tool_registry.tool_sources()))
-
-
-@router.get("/tool-metrics/runs")
-async def tool_metric_runs(request: Request, name: str, server: str = "",
-                           hours: int = Query(24, ge=1, le=720), offset: int = Query(0, ge=0)):
-    return ApiResponse.ok(await request.app.state.agent.metrics.history(name, server, hours, offset))
