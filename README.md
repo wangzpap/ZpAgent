@@ -12,20 +12,39 @@
 - **会话顶置**：重要会话可通过三点菜单顶置到列表顶部，支持多会话顶置、顶置排序和取消顶置
 - **消息删除与回退**：用户消息支持"删除"（级联删除该消息及后续所有消息）和"回退"（删除后回填输入框重新编辑），保证对话上下文一致
 - **MCP 工具扩展**：通过 `mcp_servers.json` 配置加载外部 MCP 工具服务
+- **工具调用统计**：从顶部导航查看内置与 MCP 工具的调用次数、成功率、平均耗时和 P95，支持查看逐次调用明细
 - **页面配置大模型**：前端设置面板直接修改 API 地址、密钥和模型名称，保存后热重载立即生效，无需重启服务
 - **对话压缩（摘要中间件）**：长对话历史 token 超过阈值时自动将早期消息压缩为摘要，保留主线、减少上下文占用，可配置触发阈值、保留消息数及摘要专用模型
 
 ## 工具调用统计与本地存储
 
-顶部导航中的「工具调用统计」页面支持按时间范围与 MCP 服务筛选，点击工具可查看逐次执行记录。
-调用次数以实际执行为准，审批拒绝不会增加次数。成功率为成功数除以成功与失败之和，
-取消和结果待确认单列。平均耗时与 P95 基于有耗时记录的调用，包含 MCP 网络往返。
+启动项目后，从顶部导航进入[工具调用统计](http://localhost:5173/#tool-metrics)。页面支持最近 24 小时、7 天或 30 天，可按工具来源筛选。点击工具名可查看每次调用的开始时间、结果、耗时和错误类型。
 
-默认使用 SQLite。升级已有环境时，在 `back/.env` 中设置
-`CONVERSATION_BACKEND=sqlite`、`CHECKPOINT_BACKEND=sqlite`，再重启服务。
-会话、LangGraph 检查点和工具记录按表保存在 `back/data/zpagent.db`。
-数据库切换从目标库读取数据，历史数据迁移需单独处理。
-会话和检查点仍可分别选择 `mysql` 或 `memory`，工具记录始终保存在 SQLite。
+![工具调用统计页面，显示调用次数、成功率和逐工具耗时](README.assets/tool-metrics-overview.png)
+
+*截图来自独立演示数据库，记录了 8 次内置工具调用，其中 1 次失败。*
+
+### 采集与计算
+
+普通对话和审批恢复都会注册 LangChain 的 [ToolMetricsCallback](back/tools/metrics.py)。工具开始时向 `tool_runs` 写入一行，结束时按 `run_id` 更新状态与毫秒耗时。汇总时按 MCP 服务器名和工具原名分组，内置工具的服务器名为空。
+
+| 指标 | 计算口径 |
+|---|---|
+| 调用次数 | 工具每次进入执行流程计一次，审批拒绝计零次 |
+| 成功率 | 成功次数 ÷（成功次数 + 失败次数）。取消和结果待确认可在明细中查看 |
+| 平均耗时、P95 | 基于有耗时的执行记录，包含 MCP 网络往返，排除人工审批时间。P95 取耗时升序排列后的第 `ceil(0.95 × 样本数)` 项 |
+
+### SQLite 配置
+
+新环境默认使用 SQLite。已有环境可在 `back/.env` 中设置下列选项后重启服务。切换后读取目标库，旧库的历史数据需要另行迁移。
+
+```dotenv
+CONVERSATION_BACKEND=sqlite
+CHECKPOINT_BACKEND=sqlite
+SQLITE_PATH=data/zpagent.db
+```
+
+可用 DBeaver 等 SQLite 客户端打开 `back/data/zpagent.db`，查看会话元数据、LangGraph 检查点和 `tool_runs` 表。会话与检查点也支持 `mysql` 和 `memory`，工具调用记录始终写入 SQLite。
 
 ## 界面预览
 
@@ -64,6 +83,7 @@ ZpAgent/
 ├── back/                            # 后端（Python + FastAPI + LangChain + LangGraph）
 │   ├── main.py                      # FastAPI 应用入口
 │   ├── config.py                    # 配置管理（pydantic-settings，含 LLM / 摘要中间件）
+│   ├── sqlite_db.py                 # 本地 SQLite 连接
 │   ├── .env                         # 环境变量（API Key 等，不提交 Git）
 │   ├── mcp_servers.json             # MCP 外部工具服务配置
 │   ├── mcp_servers.example.json     # MCP 服务配置模板
@@ -79,6 +99,7 @@ ZpAgent/
 │   ├── tools/
 │   │   ├── __init__.py              # 工具导出
 │   │   ├── builtin_tools.py         # 内置工具（get_datetime 当前时间 / base64_tool 编解码）
+│   │   ├── metrics.py               # LangChain 工具回调与 SQLite 统计查询
 │   │   ├── mcp_loader.py            # MCP 工具加载器
 │   │   └── registry.py             # 工具注册表（HITL 策略管理）
 │   ├── middleware/                  # Agent 中间件管理（统一组装）
@@ -88,11 +109,13 @@ ZpAgent/
 │   │   ├── __init__.py              # 工厂函数 + 导出
 │   │   ├── base.py                  # 抽象基类
 │   │   ├── memory_store.py          # InMemory 实现
+│   │   ├── sqlite_store.py          # SQLite 会话元数据存储
 │   │   └── mysql_store.py           # MySQL 实现
 │   ├── checkpoint/                  # 对话状态存储（策略模式）
 │   │   ├── __init__.py              # 工厂函数 + 导出
 │   │   ├── base.py                  # 抽象基类
 │   │   ├── memory_store.py          # InMemory 实现
+│   │   ├── sqlite_store.py          # LangGraph SQLite 检查点存储
 │   │   └── mysql_store.py           # MySQL 实现
 │   ├── entity/
 │   │   ├── __init__.py              # Pydantic 数据模型（统一导出）
@@ -104,7 +127,8 @@ ZpAgent/
 │   │   ├── __init__.py              # 服务层导出
 │   │   └── config_service.py        # 配置服务（.env 读写 + 热重载，LLM / 中间件配置）
 │   ├── routers/
-│   │   └── api.py                   # 统一 API 路由（聊天 + HITL + 会话 + 工具 + 配置管理）
+│   │   ├── api.py                   # 聊天、审批、会话、工具与配置接口
+│   │   └── tool_metrics_api.py      # 工具统计接口
 │   └── requirements.txt             # Python 依赖
 │
 └── front/                           # 前端（Vue 3 + Vite）
@@ -118,7 +142,8 @@ ZpAgent/
         ├── api/
         │   └── index.js             # API 封装（REST + SSE 流式）
         ├── views/
-        │   └── ChatView.vue         # 聊天主视图
+        │   ├── ChatView.vue         # 聊天主视图
+        │   └── ToolMetrics.vue      # 工具统计汇总和执行明细
         ├── utils/
         │   └── index.js             # 工具函数 + 工具中文名映射
         └── components/
@@ -327,23 +352,12 @@ npm run dev
 
 ## 会话记忆机制
 
-项目采用 **双层存储架构**（策略模式），每层独立可切换：
+会话记忆分两层存储。两层都可在 `back/.env` 中独立选择 `sqlite`、`memory` 或 `mysql`。
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│                     会话记忆 = 两层协作                       │
-├─────────────────────────┬────────────────────────────────────┤
-│  conversation/          │  checkpoint/                        │
-│  ─────────────────────  │  ────────────────────────           │
-│  应用层：会话元数据      │  框架层：对话状态管理               │
-│  - 会话列表/创建/删除   │  - 通过 thread_id 关联对话          │
-│  - 标题管理             │  - 自动拼接历史上下文给 LLM         │
-│  - 支持 Memory / MySQL  │  - 支持 Memory / MySQL              │
-│                         │  - 支持 human-in-the-loop           │
-└─────────────────────────┴────────────────────────────────────┘
-```
-
-通过 `.env` 中的 `CONVERSATION_BACKEND` 和 `CHECKPOINT_BACKEND` 切换存储后端，无需改代码。
+| 存储层 | 内容与用途 | 配置项 |
+|---|---|---|
+| [会话元数据](back/conversation/) | 会话列表、标题、置顶状态与更新时间 | `CONVERSATION_BACKEND` |
+| [LangGraph 检查点](back/checkpoint/) | 按 `thread_id` 保存消息、图执行状态和待审批操作，用于恢复会话 | `CHECKPOINT_BACKEND` |
 
 ## 对话压缩机制（摘要中间件）
 
@@ -460,6 +474,8 @@ def my_new_tool(param: str) -> str:
 | `POST` | `/api/conversations/{id}/messages/batch-delete` | 批量删除消息（级联删除最早匹配消息及其后所有消息） |
 | `GET` | `/api/tools` | 获取可用工具列表（含 tool_type、server_name） |
 | `POST` | `/api/tools/reload` | 热重载 MCP 工具 |
+| `GET` | `/api/tool-metrics` | 按时间范围查询逐工具汇总（`hours`） |
+| `GET` | `/api/tool-metrics/runs` | 分页查询指定工具的调用明细（`name`、`server`、`hours`、`offset`） |
 | `GET` | `/api/config/llm` | 获取当前 LLM 配置（密钥脱敏） |
 | `POST` | `/api/config/llm` | 保存 LLM 配置到 .env（热重载立即生效） |
 | `GET` | `/api/config/middleware` | 获取当前中间件配置（摘要压缩等） |
