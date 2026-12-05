@@ -19,6 +19,7 @@ from langgraph.types import Command
 
 from config import settings
 from entity.tool.tool_info import ToolInfo
+from tools.metrics import ToolMetricsStore, ToolMetricsCallback
 from tools.registry import ToolRegistry
 from tools.mcp_loader import load_mcp_tools
 from conversation import ConversationStore, create_conversation_store
@@ -54,6 +55,7 @@ class ReActAgent:
         """初始化 ReAct Agent 的所有组件"""
         logger.info("=" * 50)
         logger.info("[Agent] 正在初始化 ReAct Agent 组件...")
+        self.metrics = ToolMetricsStore()
         self.tool_registry = ToolRegistry()
         self.tool_registry.register_builtin_tools()
         logger.info("[Agent] 内置工具已注册")
@@ -64,6 +66,7 @@ class ReActAgent:
 
     async def initialize(self) -> None:
         """异步初始化：存储后端 + MCP 工具加载"""
+        await self.metrics.initialize()
         await self.registry.initialize()
         logger.info("[Agent] 会话存储后端初始化完成")
 
@@ -102,6 +105,7 @@ class ReActAgent:
 
     async def close(self) -> None:
         """关闭 Agent，释放资源（应用关闭时调用）"""
+        await self.metrics.close()
         await self.registry.close()
         await self.checkpoint_store.close()
         logger.info("[Agent] 存储后端已关闭")
@@ -165,6 +169,7 @@ class ReActAgent:
             interrupt_on=interrupt_on,
         )
         config = {
+            "callbacks": [ToolMetricsCallback(self.metrics, self.tool_registry.tool_sources())],
             "recursion_limit": settings.MAX_ITERATIONS * 2 + 5,
             "configurable": {"thread_id": conversation_id},
         }
@@ -247,6 +252,7 @@ class ReActAgent:
             interrupt_on=interrupt_on,
         )
         config = {
+            "callbacks": [ToolMetricsCallback(self.metrics, self.tool_registry.tool_sources())],
             "recursion_limit": settings.MAX_ITERATIONS * 2 + 5,
             "configurable": {"thread_id": conversation_id},
         }

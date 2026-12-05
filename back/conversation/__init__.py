@@ -35,7 +35,8 @@
 
 切换后端：
     在 .env 文件中设置：
-      CONVERSATION_BACKEND=memory    # 内存（默认，开发用）
+      CONVERSATION_BACKEND=sqlite    # 本地 SQLite（默认）
+      CONVERSATION_BACKEND=memory    # 内存（开发用）
       CONVERSATION_BACKEND=mysql     # MySQL（生产用，需配置连接信息）
 
 双层架构说明：
@@ -51,6 +52,7 @@ import logging
 # 导入抽象基类和所有具体实现
 from conversation.base import ConversationStore
 from conversation.memory_store import InMemoryConversationStore
+from conversation.sqlite_store import SQLiteConversationStore
 from conversation.mysql_store import MySQLConversationStore
 
 logger = logging.getLogger(__name__)
@@ -60,6 +62,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "ConversationStore",           # 抽象基类（策略接口）
     "InMemoryConversationStore",   # 内存实现（具体策略 A）
+    "SQLiteConversationStore",
     "MySQLConversationStore",      # MySQL 实现（具体策略 B）
     "create_conversation_store",   # 工厂函数
 ]
@@ -75,7 +78,8 @@ def create_conversation_store() -> ConversationStore:
       - 类似 Java 的 Factory Bean 或 Go 的 NewXxx() 构造函数
 
     读取配置项 CONVERSATION_BACKEND 决定使用哪种后端：
-      - "memory"（默认）: 内存存储，开发调试用，重启丢失
+      - "memory": 内存存储，开发调试用，重启丢失
+      - "sqlite"（默认）: SQLite 本地持久化
       - "mysql": MySQL 存储，生产环境用，数据持久化
 
     Returns:
@@ -98,6 +102,9 @@ def create_conversation_store() -> ConversationStore:
     backend = settings.CONVERSATION_BACKEND.lower()
     logger.info("[ConversationStore] 创建存储后端: %s", backend)
 
+    if backend == "sqlite":
+        return SQLiteConversationStore()
+
     if backend == "memory":
         return InMemoryConversationStore()
 
@@ -114,6 +121,5 @@ def create_conversation_store() -> ConversationStore:
         # 未知后端类型，抛出明确的错误信息帮助排查
         raise ValueError(
             f"不支持的会话存储后端: '{backend}'。"
-            f"可选值: 'memory'（内存）, 'mysql'（MySQL）。"
-            f"请在 .env 文件中设置 CONVERSATION_BACKEND=memory 或 CONVERSATION_BACKEND=mysql"
+            f"可选值: 'sqlite'（本地持久化）, 'memory'（内存）, 'mysql'（MySQL）。"
         )

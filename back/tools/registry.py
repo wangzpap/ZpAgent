@@ -13,6 +13,7 @@
 """
 
 import logging
+from hashlib import sha256
 from typing import Dict, List, Optional, Any, Tuple
 
 from langchain.tools import BaseTool
@@ -63,6 +64,7 @@ class ToolRegistry:
         # ---- MCP 工具来源映射 ----
         # key=工具名称, value=MCP 服务器名称（server_name）
         # 仅 MCP 工具有记录，内置工具不在此字典中
+        self._original_names: Dict[str, str] = {}
         self._tool_server_map: Dict[str, str] = {}
 
     def register(self, tool: BaseTool) -> None:
@@ -77,6 +79,11 @@ class ToolRegistry:
         if tool.name in self._tools:
             logger.warning("工具 '%s' 已存在，将被覆盖", tool.name)
         self._tools[tool.name] = tool
+
+    def tool_sources(self):
+        """Snapshot sources when the graph is built, including across MCP reloads."""
+        return {name: (self._original_names.get(name, name), self._tool_server_map.get(name, ""))
+                for name in self._tools}
 
     def register_builtin_tools(self) -> None:
         """
@@ -117,8 +124,14 @@ class ToolRegistry:
         Args:
             tools: (BaseTool, server_name) 元组列表，server_name 标识工具来源的 MCP 服务器
         """
-        for t, server_name in tools:
+        for t, server_name in sorted(tools, key=lambda item: (item[0].name, item[1])):
+            original_name = t.name
+            if t.name in self._tools:
+                suffix = sha256(f"{server_name}/{t.name}".encode()).hexdigest()[:12]
+                alias = f"{t.name[:49]}__{suffix}"
+                t = t.model_copy(update={"name": alias})
             self.register(t)
+            self._original_names[t.name] = original_name
             self._tool_server_map[t.name] = server_name
             # MCP 工具默认需要人工审批
             # True = HumanInTheLoopMiddleware 允许全部决策类型
@@ -156,6 +169,7 @@ class ToolRegistry:
             self._approval_config.pop(name, None)
             self._display_names.pop(name, None)
             self._tool_server_map.pop(name, None)
+            self._original_names.pop(name, None)
         return len(mcp_names)
 
     def get_interrupt_on_map(self, selected_tools: Optional[List[str]] = None) -> Dict[str, Any]:

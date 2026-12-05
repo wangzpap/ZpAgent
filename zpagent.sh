@@ -82,7 +82,7 @@ backend_start() {
     fi
 
     # 检查依赖是否已安装
-    if ! "$VENV_PYTHON" -c "import fastapi" 2>/dev/null; then
+    if ! "$VENV_PYTHON" -c "import fastapi, aiosqlite; from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver" 2>/dev/null; then
         warn "检测到依赖未安装，正在安装..."
         "$VENV_PYTHON" -m pip install -r "$BACKEND_DIR/requirements.txt" -q
     fi

@@ -17,6 +17,7 @@
 -->
 <template>
   <div class="app-container">
+    <ToolMetrics v-if="metricsOpen" @close="closeMetrics" />
     <!-- 侧边栏：会话列表 -->
     <ConversationList
       :conversations="conversations"
@@ -52,8 +53,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import ConversationList from './components/ConversationList.vue'
+import ToolMetrics from './views/ToolMetrics.vue'
 import ChatView from './views/ChatView.vue'
 import {
   fetchConversations,
@@ -74,6 +76,15 @@ import { registerToolDisplayNames } from './utils/index.js'
 // ============================================
 // 响应式状态
 // ============================================
+const metricsOpen = ref(location.hash === '#tool-metrics')
+function syncMetrics() { metricsOpen.value = location.hash === '#tool-metrics' }
+function closeMetrics() {
+  history.replaceState(null, '', location.pathname + location.search)
+  syncMetrics()
+}
+onMounted(() => window.addEventListener('hashchange', syncMetrics))
+onBeforeUnmount(() => window.removeEventListener('hashchange', syncMetrics))
+
 const conversations = ref([])          // 会话列表
 const currentConversationId = ref(null) // 当前选中的会话 ID
 const messages = ref([])               // 当前会话的消息列表

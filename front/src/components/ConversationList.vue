@@ -115,7 +115,12 @@
 
     <!-- 底部信息 + 设置按钮 -->
     <div class="sidebar-footer">
-      <span class="version-text">ZpAgent</span>
+      <a class="metrics-link" aria-label="工具调用统计" title="工具调用统计" href="#tool-metrics">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M3 3v13h14M7 12V8m4 4V4m4 8V7"/>
+        </svg>
+        <span>工具调用统计</span>
+      </a>
       <button class="settings-btn" @click="showSettings = true" title="系统设置">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -431,6 +436,13 @@ function handleTogglePin(conv) {
   font-weight: 500;
 }
 
+.metrics-link { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); text-decoration: none; font-size: 13px; }
+@media (max-width: 768px) {
+  .sidebar-footer { flex-direction: column; align-items: center; padding: 8px; }
+  .metrics-link { padding: 8px; }
+  .metrics-link span { display: none; }
+}
+.metrics-link:hover { color: var(--accent); }
 .settings-btn {
   background: var(--accent-dim);
   border: 1px solid var(--border-accent);

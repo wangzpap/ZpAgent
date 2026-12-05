@@ -41,7 +41,7 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 # 降低第三方库的日志级别，避免刷屏（只看 WARNING 及以上）
-for _noisy in ("httpx", "httpcore", "openai", "urllib3", "asyncio", "langchain", "langgraph"):
+for _noisy in ("httpx", "httpcore", "openai", "urllib3", "aiosqlite", "asyncio", "langchain", "langgraph"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 # os.getenv(key, default) 从系统环境变量中读取值，读不到则用 default
