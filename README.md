@@ -2,7 +2,7 @@
 
 ZpAgent 是一个可在本地运行的通用对话智能体。你可以为每次对话选择内置工具或 MCP 工具，在执行前审批参数，在执行后查看耗时、成功率和错误类型。会话和调用记录默认保存在本地 SQLite 中，模型通过兼容 OpenAI 的 API 调用。
 
-[快速启动](#快速启动) · [工具调用统计](#工具调用统计) · [配置与存储](#配置与存储) · [项目架构](#项目架构) · [API 接口](#api-接口一览) · [开发与测试](#开发与测试) · [OpenSpec](#openspec-开发流程)
+[快速启动](#快速启动) · [内置工具](#内置工具) · [工具调用统计](#工具调用统计) · [配置与存储](#配置与存储) · [项目架构](#项目架构) · [API 接口](#api-接口一览) · [开发与测试](#开发与测试) · [OpenSpec](#openspec-开发流程)
 
 ## 快速启动
 
@@ -30,7 +30,7 @@ npm --prefix front ci
 
 ### 3. 试用工具和审批
 
-1. 在对话框的工具栏选中「Base64编解码」（`base64_tool`），发送“请调用工具将 hello 编码为 Base64”。工具自动执行，预期结果为 `aGVsbG8=`。
+1. 在对话框的工具栏选中「日期时间处理」，发送“请用工具计算 2024 年 2 月 28 日加两天是几号”。工具自动执行，预期结果为 `2024-03-01`。
 2. 选中「当前时间」（`get_datetime`），发送“请调用工具查询当前时间”。审批面板出现后，选择「同意」并点击「提交决策」。也可以编辑参数或拒绝调用。
 3. 打开顶部导航的「工具调用统计」，点击工具名，查看刚才的执行记录。审批被拒绝的调用不会产生执行记录。
 
@@ -86,6 +86,21 @@ npm --prefix front run dev
 直接运行 [main.py](back/main.py) 时，后端读取 `HOST` 和 `PORT`。[启动脚本](zpagent.sh) 使用固定地址 `0.0.0.0:8000`。若手动更换后端端口，请同步修改 [Vite 代理](front/vite.config.js) 中的 `/api` 目标地址。
 
 </details>
+
+## 内置工具
+
+在聊天工具栏勾选需要的工具，再发送问题。六个内置工具均在本地执行，无需额外配置工具服务。
+
+| 工具 | 能力 | 试用提示词 | 执行方式 |
+| --- | --- | --- | --- |
+| 当前时间 `get_datetime` | 查询指定 UTC 偏移下的当前时间 | 请查询当前的北京时间 | 人工审批 |
+| Base64编解码 `base64_tool` | 文本与 Base64 互转 | 把 hello 编码为 Base64 | 自动执行 |
+| 日期时间处理 `datetime_tool` | 日期加减、日期差、Unix 整秒互转、固定 UTC 偏移换算，默认 +08:00 | 把时间戳 0 转为北京时间 | 自动执行 |
+| 数据统计 `statistics_tool` | 数量、总和、最小值、最大值、平均值、中位数、总体标准差 | 计算 3、1、3、1 的平均值和总体标准差 | 自动执行 |
+| JSON 处理 `json_tool` | 校验、格式化、压缩，按对象键和从零开始的数组下标提取 | 提取 `{"a":[7]}` 中 a 的第一个元素 | 自动执行 |
+| 进制转换 `number_converter` | 二、八、十、十六进制整数互转，输入可带正负号 | 把十六进制整数 `-00ff` 转为二进制 | 自动执行 |
+
+工具参数可通过 [工具列表接口](http://localhost:8000/api/tools) 查询。日期时间处理、数据统计、JSON 处理和进制转换以 JSON 返回，成功时使用 `result`，失败时使用 `error`。扩展工具时可参考[注册方法](#添加内置工具)。
 
 ## 工具调用统计
 
@@ -181,10 +196,46 @@ flowchart TD
 | [App.vue](front/src/App.vue) · [前端 API](front/src/api/index.js) | 会话状态、页面切换、请求和 SSE 事件处理 |
 | [应用入口](back/main.py) · [接口路由](back/routers/api.py) | 管理应用生命周期，接收聊天、审批和配置请求 |
 | [Agent 编排](back/agent/core.py) · [图构建](back/agent/graph.py) · [流式事件](back/agent/stream.py) | 按请求选择工具、装配中间件、执行或恢复对话 |
+| [内置工具](back/tools/builtin/) · [统一注册入口](back/tools/builtin_tools.py) | 按功能组织内置工具并集中导出 |
 | [工具注册表](back/tools/registry.py) · [MCP 加载器](back/tools/mcp_loader.py) | 维护工具来源、名称和审批策略 |
 | [调用统计](back/tools/metrics.py) · [统计接口](back/routers/tool_metrics_api.py) · [统计页面](front/src/views/ToolMetrics.vue) | 采集工具事件、查询 SQLite、展示汇总和明细 |
 
 依赖版本见 [Python 依赖](back/requirements.txt) 和 [前端依赖](front/package.json)。
+
+### 项目目录结构
+
+```text
+ZpAgent/
+├── back/                       # FastAPI 后端
+│   ├── main.py                 # 应用入口
+│   ├── config.py               # 环境变量与配置
+│   ├── agent/                  # ReAct 编排、SSE 事件与审批恢复
+│   ├── routers/                # API 路由
+│   ├── entity/                 # 请求与响应模型
+│   ├── conversation/           # 会话元数据存储
+│   ├── checkpoint/             # LangGraph 状态存储
+│   ├── tools/
+│   │   ├── builtin/            # 按功能划分的内置工具
+│   │   │   ├── datetime_tools.py
+│   │   │   ├── encoding_tools.py
+│   │   │   ├── json_tools.py
+│   │   │   └── math_tools.py
+│   │   ├── builtin_tools.py    # 内置工具统一导出
+│   │   ├── registry.py         # 工具注册与审批策略
+│   │   ├── mcp_loader.py       # MCP 工具加载
+│   │   └── metrics.py          # 调用统计
+│   └── tests/                  # 后端回归测试
+├── front/                      # Vue 3 + Vite 前端
+│   └── src/
+│       ├── App.vue             # 聊天与会话状态
+│       ├── api/                # REST 和 SSE 请求封装
+│       ├── components/         # 聊天、审批和设置组件
+│       └── views/              # 聊天和工具统计页面
+├── openspec/
+│   ├── specs/                  # 主规格
+│   └── changes/                # 活动变更及 archive/ 归档
+└── zpagent.sh                  # 本地服务启停与状态检查
+```
 
 ## API 接口一览
 
@@ -256,7 +307,7 @@ curl http://localhost:8000/api/tools
 
 ### 添加内置工具
 
-在 [builtin_tools.py](back/tools/builtin_tools.py) 中定义带类型注解和说明的工具。以下示例用于统计文本长度。
+在 [builtin/](back/tools/builtin/) 下按功能划分模块，定义带类型注解和说明的工具。以下示例用于统计文本长度。
 
 ```python
 from langchain.tools import tool
@@ -267,7 +318,7 @@ def count_characters(text: str) -> int:
     return len(text)
 ```
 
-将函数加入 `BUILTIN_TOOLS` 列表。在 [工具注册表](back/tools/registry.py) 的 `register_builtin_tools` 中可配置中文显示名和审批策略。重启后端并刷新页面，在工具栏检查新增工具。
+例如将上面的函数写入 `back/tools/builtin/text_tools.py`，在 [builtin_tools.py](back/tools/builtin_tools.py) 中用 `from .builtin.text_tools import count_characters` 导入，并加入 `BUILTIN_TOOLS` 列表。在 [工具注册表](back/tools/registry.py) 的 `register_builtin_tools` 中可配置中文显示名和审批策略。重启后端并刷新页面，在工具栏检查新增工具。
 
 ### 扩展会话存储
 
@@ -282,7 +333,7 @@ def count_characters(text: str) -> int:
 npm --prefix front run build
 ```
 
-[工具统计测试](back/tests/test_tool_metrics.py) 使用临时 SQLite 数据库和模拟模型，覆盖并行调用、审批恢复、MCP 异常及失败记录分页。
+[内置工具测试](back/tests/test_builtin_tools.py) 覆盖工具参数、正常与异常响应及工具列表接口。[工具统计测试](back/tests/test_tool_metrics.py) 使用临时 SQLite 数据库和模拟模型，覆盖并行调用、审批恢复、MCP 异常及失败记录分页。
 
 ## OpenSpec 开发流程
 

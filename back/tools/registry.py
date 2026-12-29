@@ -89,7 +89,7 @@ class ToolRegistry:
         """
         批量注册所有内置工具
 
-        内置工具（get_datetime, base64_tool）默认自动执行。
+        内置工具默认自动执行。
         get_datetime 设为需要审批，用于演示 HITL 流程。
         """
         # 需要人工审批的内置工具（演示用：查询时间需要审批确认）
@@ -99,6 +99,10 @@ class ToolRegistry:
         builtin_display_names = {
             "get_datetime": "当前时间",
             "base64_tool": "Base64编解码",
+            "datetime_tool": "日期时间处理",
+            "statistics_tool": "数据统计",
+            "json_tool": "JSON 处理",
+            "number_converter": "进制转换",
         }
 
         for t in BUILTIN_TOOLS:

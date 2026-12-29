@@ -155,3 +155,49 @@ class SQLiteMetricsTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([r["status"] for r in rows["items"]], expected)
             finally:
                 await agent.close()
+
+    async def test_builtin_utilities_before_and_after_rejection(self):
+        with ExitStack() as stack:
+            folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            for field, value in {
+                "SQLITE_PATH": str(folder / "test.db"),
+                "MCP_CONFIG_PATH": str(folder / "unused.json"),
+                "CONVERSATION_BACKEND": "sqlite",
+                "CHECKPOINT_BACKEND": "sqlite",
+                "SUMMARY_ENABLED": False,
+            }.items():
+                stack.enter_context(patch.object(settings, field, value))
+
+            def call(name, **args):
+                return {"name": name, "args": args, "id": name}
+
+            model = ScriptedModel(responses=[
+                AIMessage(content="", tool_calls=[
+                    call("statistics_tool", numbers=[1, 2]),
+                    call("json_tool", text="{"),
+                ]),
+                AIMessage(content="", tool_calls=[call("get_datetime")]),
+                AIMessage(content="", tool_calls=[
+                    call("datetime_tool", operation="from_timestamp", value=0),
+                    call("number_converter", value="2", from_base=2, to_base=10),
+                ]),
+                AIMessage(content="完成"),
+            ])
+            stack.enter_context(patch("agent.graph.create_llm", return_value=model))
+            agent = ReActAgent()
+            await agent.initialize()
+            try:
+                expected = {
+                    "statistics_tool": ["success"], "json_tool": ["failed"],
+                    "get_datetime": [], "datetime_tool": ["success"],
+                    "number_converter": ["failed"],
+                }
+                events = await collect(agent.run({"message": "计算", "selected_tools": list(expected)}))
+                self.assertIn("approval_required", [event["type"] for event in events])
+                conversation = events[0]["data"]["conversation_id"]
+                await collect(agent.resume(conversation, [{"type": "reject"}]))
+                for name, statuses in expected.items():
+                    runs = await agent.metrics.history(name, "", 24, 0)
+                    self.assertEqual([row["status"] for row in runs["items"]], statuses, name)
+            finally:
+                await agent.close()
