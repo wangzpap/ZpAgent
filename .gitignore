@@ -23,7 +23,8 @@ log/
 .DS_Store
 Thumbs.db
 
-# Node (前端)
+# Node（项目工具与前端）
+/node_modules/
 front/node_modules/
 front/dist/
 .claude
