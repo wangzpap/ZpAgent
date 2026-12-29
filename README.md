@@ -254,9 +254,20 @@ curl -X POST http://localhost:8000/api/tools/reload
 curl http://localhost:8000/api/tools
 ```
 
+### 使用内置工具
+
+在聊天工具栏单独勾选需要的工具。当前时间需要审批，Base64 编解码和以下四项本地工具自动执行。下表展示新增工具的调用参数，成功响应中的 `result` 保存结果，失败时 `error` 给出原因。
+
+| 工具 | 参数示例 | 结果说明 |
+| --- | --- | --- |
+| 日期时间处理 `datetime_tool` | `{"operation":"add_days","value":"2024-02-28","days":2}` | 得到 `2024-03-01`。另支持日期差、Unix 整秒互转和固定时区偏移换算，默认 +08:00 |
+| 数据统计 `statistics_tool` | `{"numbers":[3,1,3,1]}` | 数量、总和、最小值、最大值、平均值、中位数和总体标准差分别为 4、8、1、3、2、2、1 |
+| JSON 处理 `json_tool` | `{"operation":"extract","text":"{\"a\":[7]}","path":["a",0]}` | 提取得到数字 7。另支持校验、格式化和压缩 |
+| 进制转换 `number_converter` | `{"value":"-00ff","from_base":16,"to_base":2}` | 得到字符串 `-11111111`。支持二、八、十和十六进制，输入不带前缀 |
+
 ### 添加内置工具
 
-在 [builtin_tools.py](back/tools/builtin_tools.py) 中定义带类型注解和说明的工具。以下示例用于统计文本长度。
+在 [builtin/](back/tools/builtin/) 下按功能划分模块，定义带类型注解和说明的工具。以下示例用于统计文本长度。
 
 ```python
 from langchain.tools import tool
@@ -267,7 +278,7 @@ def count_characters(text: str) -> int:
     return len(text)
 ```
 
-将函数加入 `BUILTIN_TOOLS` 列表。在 [工具注册表](back/tools/registry.py) 的 `register_builtin_tools` 中可配置中文显示名和审批策略。重启后端并刷新页面，在工具栏检查新增工具。
+例如将上面的函数写入 `back/tools/builtin/text_tools.py`，在 [builtin_tools.py](back/tools/builtin_tools.py) 中用 `from .builtin.text_tools import count_characters` 导入，并加入 `BUILTIN_TOOLS` 列表。在 [工具注册表](back/tools/registry.py) 的 `register_builtin_tools` 中可配置中文显示名和审批策略。重启后端并刷新页面，在工具栏检查新增工具。
 
 ### 扩展会话存储
 
