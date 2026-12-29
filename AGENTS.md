@@ -45,6 +45,10 @@ npm --prefix front run build
 | 测试补充 | `test/yyyyMMdd-name` | `test/20261205-approval-resume` |
 | 依赖、构建或其他维护 | `chore/yyyyMMdd-name` | `chore/20261205-upgrade-vite` |
 
+## Git 提交信息
+
+提交标题和正文使用简体中文。使用 `feat`、`fix`、`docs` 等类型前缀时，前缀可保留英文，例如 `docs: 补充 Git 提交规范`。
+
 ## 修改时注意
 
 - API 改动沿用现有 Pydantic 模型、`ApiResponse` 和前端请求封装。调整 SSE 时同时检查事件名、载荷和结束行为，覆盖 `/api/chat` 和 `/api/chat/decide`，并核对 `App.vue` 的事件处理。
