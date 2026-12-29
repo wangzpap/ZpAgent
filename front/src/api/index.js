@@ -334,7 +334,7 @@ export async function fetchToolMetrics(hours) {
   return (await request(`${BASE}/tool-metrics?${new URLSearchParams({ hours })}`)).data
 }
 
-export async function fetchToolRuns({ name, server }, hours, offset) {
-  const params = new URLSearchParams({ name, server, hours, offset })
+export async function fetchToolRuns({ name, server }, hours, offset, failedOnly = false) {
+  const params = new URLSearchParams({ name, server, hours, offset, failed_only: failedOnly })
   return (await request(`${BASE}/tool-metrics/runs?${params}`)).data
 }

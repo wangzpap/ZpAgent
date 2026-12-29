@@ -13,6 +13,9 @@
           <button v-for="[value, label] in periods" :key="value" :aria-pressed="hours === value"
                   @click="hours = value">{{ label }}</button>
         </div>
+        <label v-if="selected" class="failed-filter">
+          <input v-model="failedOnly" type="checkbox">只看失败
+        </label>
         <button class="refresh" @click="revision++">↻ 刷新</button>
       </div>
 
@@ -50,7 +53,7 @@
             <td><span class="status" :class="run.status">{{ labels[run.status] }}</span></td>
             <td>{{ latency(run.duration_ms) }}</td><td>{{ run.error_type || '—' }}</td>
           </tr></tbody></table></div>
-        <p v-if="!history.items.length" class="notice">此范围内暂无调用记录</p>
+        <p v-if="!history.items.length" class="notice">{{ failedOnly ? '此范围内暂无失败记录' : '此范围内暂无调用记录' }}</p>
         <div class="pager"><button :disabled="!page" @click="page--">上一页</button>
           <span>第 {{ page + 1 }} 页</span><button :disabled="!history.has_more" @click="page++">下一页</button></div>
       </template>
@@ -66,17 +69,19 @@ const periods = [[24, '24 小时'], [168, '7 天'], [720, '30 天']]
 const labels = { success: '成功', failed: '失败', cancelled: '已取消', unconfirmed: '结果待确认' }
 const hours = ref(24), page = ref(0), revision = ref(0)
 const selected = ref(null), source = ref(null), sort = ref('calls')
+const failedOnly = ref(false)
 const tools = ref([]), history = ref({ items: [], has_more: false })
 const loading = ref(true), error = ref('')
-watch([hours, selected], () => { page.value = 0 }, { flush: 'sync' })
-watch([hours, selected, page, revision], async (_, __, onCleanup) => {
+watch(selected, () => { failedOnly.value = false }, { flush: 'sync' })
+watch([hours, selected, failedOnly], () => { page.value = 0 }, { flush: 'sync' })
+watch([hours, selected, page, revision, failedOnly], async (_, __, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   loading.value = true
   error.value = ''
   try {
     if (selected.value) {
-      const data = await fetchToolRuns(selected.value, hours.value, page.value * 25)
+      const data = await fetchToolRuns(selected.value, hours.value, page.value * 25, failedOnly.value)
       if (active) history.value = data
     } else {
       const data = await fetchToolMetrics(hours.value)
@@ -119,7 +124,9 @@ button,select { color: inherit; font: inherit; font-size: 13px; cursor: pointer;
 button { border: 0; background: transparent; }
 button:focus-visible,select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .refresh,.pager button,select { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 8px; padding: 7px 11px; }
-.toolbar { margin: 26px 0 18px; }
+.toolbar { margin: 26px 0 18px; flex-wrap: wrap; }
+.failed-filter { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
+.failed-filter input { accent-color: var(--accent); }
 .periods { display: flex; padding: 3px; background: var(--bg-base); border-radius: 9px; }
 .periods button { padding: 6px 12px; color: var(--text-secondary); border-radius: 6px; }
 .periods [aria-pressed=true] { color: var(--accent); background: var(--bg-elevated); }
