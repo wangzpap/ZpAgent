@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import time
 from contextlib import ExitStack
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from langchain_core.messages import AIMessage
 
 from agent import ReActAgent
 from config import settings
+from tools.metrics import ToolMetricsStore
 
 
 class ScriptedModel(FakeMessagesListChatModel):
@@ -27,6 +29,37 @@ async def collect(stream):
 
 
 class SQLiteMetricsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_history_paginates_matching_runs(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(settings, "SQLITE_PATH", str(Path(folder) / "metrics.db")):
+            store = ToolMetricsStore()
+            await store.initialize()
+            try:
+                now = time.time()
+                rows = [(f"success-{i}", "lookup", "mcp", now - i, "success") for i in range(25)]
+                rows.extend((f"failure-{i}", "lookup", "mcp", now - 100 - i, "failed") for i in range(26))
+                rows.extend([
+                    ("other-tool", "search", "mcp", now, "failed"),
+                    ("other-source", "lookup", "", now, "failed"),
+                    ("expired", "lookup", "mcp", now - 86401, "failed"),
+                    ("cancelled", "lookup", "mcp", now - 30, "cancelled"),
+                    ("pending", "lookup", "mcp", now - 31, "unconfirmed"),
+                ])
+                await store.db.executemany(
+                    "INSERT INTO tool_runs(run_id,name,server,started_at,status) VALUES (?,?,?,?,?)", rows
+                )
+                all_runs = await store.history("lookup", "mcp", 24, 0)
+                self.assertEqual([r["status"] for r in all_runs["items"]], ["success"] * 25)
+                first = await store.history("lookup", "mcp", 24, 0, failed_only=True)
+                self.assertEqual([r["run_id"] for r in first["items"]], [f"failure-{i}" for i in range(25)])
+                self.assertTrue(first["has_more"])
+                last = await store.history("lookup", "mcp", 24, 25, failed_only=True)
+                self.assertEqual([r["run_id"] for r in last["items"]], ["failure-25"])
+                self.assertFalse(last["has_more"])
+                empty = await store.history("unknown", "mcp", 24, 0, failed_only=True)
+                self.assertEqual(empty, {"items": [], "has_more": False})
+            finally:
+                await store.close()
+
     async def test_parallel_results_and_approval_across_restart(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -61,6 +94,7 @@ class SQLiteMetricsTest(unittest.IsolatedAsyncioTestCase):
             row = summary["base64_tool"]
             self.assertEqual((row["calls"], row["successes"], row["failures"]), (2, 1, 1))
             runs = await agent.metrics.history("base64_tool", "", 24, 0)
+            self.assertEqual(runs, await agent.metrics.history("base64_tool", "", 24, 0, failed_only=False))
             self.assertEqual(row["p95_ms"], max(r["duration_ms"] for r in runs["items"]))
         finally:
             await agent.close()

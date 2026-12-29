@@ -64,12 +64,12 @@ class ToolMetricsStore:
             tools.setdefault(key, {"display_name": row["name"]}).update(dict(row))
         return list(tools.values())
 
-    async def history(self, name, server, hours, offset):
+    async def history(self, name, server, hours, offset, *, failed_only=False):
         rows = await self.db.execute_fetchall("""
             SELECT run_id,started_at,duration_ms,status,error_type FROM tool_runs
-            WHERE server=? AND name=? AND started_at>=?
+            WHERE server=? AND name=? AND started_at>=? AND (NOT ? OR status='failed')
             ORDER BY started_at DESC, run_id DESC LIMIT 26 OFFSET ?
-        """, (server, name, time.time() - hours * 3600, offset))
+        """, (server, name, time.time() - hours * 3600, failed_only, offset))
         return {"items": [dict(row) for row in rows[:25]], "has_more": len(rows) > 25}
 
 
