@@ -49,6 +49,26 @@ npm --prefix front run build
 
 提交标题和正文使用简体中文。使用 `feat`、`fix`、`docs` 等类型前缀时，前缀可保留英文，例如 `docs: 补充 Git 提交规范`。
 
+### 标题格式
+
+统一写成 `<type>(<scope>): <subject>`，`scope` 可省略，取模块名（`chat`、`agent`、`tools`、`conversation`、`settings`、`ui`、`deps`）。标题不超过 50 个字符，句末不加句号，`subject` 用动宾短语说明做了什么，不写"更新代码""修复问题"这类无信息量的描述。
+
+`type` 按改动性质选择：`feat` 新功能、`fix` 修复、`refactor` 重构、`perf` 性能、`docs` 文档、`test` 测试、`style` 格式、`build` 依赖与构建、`chore` 杂项、`ci` 集成部署。
+
+### 正文与脚注
+
+小改动不写正文。涉及多处改动或取舍时，空一行写正文说明动机和影响，不重复标题，每行 72 字符内。破坏性变更在 type 后加 `!`，脚注用 `BREAKING CHANGE:` 说明不兼容点；关联 issue 写 `Refs: #12` 或 `Closes: #12`。
+
+```text
+fix(tools): 修正审批拒绝时执行次数统计偏多
+
+审批拒绝复用了成功分支的计数逻辑，改为在拒绝分支显式计零次。
+
+Refs: #18
+```
+
+一次提交只做一件事，无关的格式化或重命名单独提交。禁止提交 `.env`、数据库、日志和依赖或构建产物。
+
 ## 修改时注意
 
 - API 改动沿用现有 Pydantic 模型、`ApiResponse` 和前端请求封装。调整 SSE 时同时检查事件名、载荷和结束行为，覆盖 `/api/chat` 和 `/api/chat/decide`，并核对 `App.vue` 的事件处理。
