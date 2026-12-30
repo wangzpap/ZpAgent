@@ -10,6 +10,7 @@ ReActAgent 是整个 Agent 系统的入口类，职责：
 分别委托给 stream.py、interrupt.py、formatter.py。
 """
 
+import asyncio
 import logging
 from typing import AsyncGenerator, List, Dict, Any, Optional
 
@@ -21,7 +22,8 @@ from config import settings
 from entity.tool.tool_info import ToolInfo
 from tools.metrics import ToolMetricsStore, ToolMetricsCallback
 from tools.registry import ToolRegistry
-from tools.mcp_loader import load_mcp_tools
+from tools.mcp_loader import discover_mcp_tools, load_mcp_tools
+from services.mcp_config_service import masked_config, read_config, read_document, save_config
 from conversation import ConversationStore, create_conversation_store
 from checkpoint import CheckpointStore, create_checkpoint_store
 from agent.graph import build_agent_graph, DEFAULT_SYSTEM_PROMPT
@@ -56,6 +58,7 @@ class ReActAgent:
         logger.info("=" * 50)
         logger.info("[Agent] 正在初始化 ReAct Agent 组件...")
         self.metrics = ToolMetricsStore()
+        self._mcp_lock = asyncio.Lock()
         self.tool_registry = ToolRegistry()
         self.tool_registry.register_builtin_tools()
         logger.info("[Agent] 内置工具已注册")
@@ -84,24 +87,45 @@ class ReActAgent:
         else:
             logger.info("[Agent] 未找到 MCP 工具（mcp_servers.json 为空或不存在）")
 
+    async def get_mcp_config(self) -> tuple[dict, dict]:
+        async with self._mcp_lock:
+            servers = read_config(settings.MCP_CONFIG_PATH)["mcpServers"]
+            counts = self.tool_registry.mcp_counts()
+            return masked_config(servers), {name: counts[name] for name in servers}
+
+    async def save_mcp_config(self, data: object) -> tuple[dict, dict]:
+        async with self._mcp_lock:
+            servers = save_config(settings.MCP_CONFIG_PATH, data)
+            try:
+                result = await self._apply_mcp_tools(servers)
+            except Exception:
+                # 已经完成文件替换。保留旧表，不把本次保存误报为写入失败。
+                logger.error("MCP 配置已保存，工具切换失败")
+                result = {"applied": False}
+            return masked_config(servers), result
+
     async def reload_mcp_tools(self) -> Dict[str, Any]:
-        """热重载 MCP 工具（清除旧工具 → 加载新工具）"""
-        logger.info("[MCP] 开始热重载 MCP 工具...")
-        cleared = self.tool_registry.clear_mcp_tools()
-        logger.info("[MCP] 已清除 %d 个旧的 MCP 工具", cleared)
+        """手动刷新必须在锁内读取文件，避免发布早于最近一次保存的快照。"""
+        async with self._mcp_lock:
+            servers = read_document(settings.MCP_CONFIG_PATH)["mcpServers"]
+            return await self._apply_mcp_tools(servers)
 
-        mcp_tools = await load_mcp_tools(settings.MCP_CONFIG_PATH)
-        if mcp_tools:
-            self.tool_registry.register_mcp_tools(mcp_tools)
-            tool_names = [t.name for t, _ in mcp_tools]
-            logger.info("[MCP] 已加载 %d 个新的 MCP 工具: %s", len(mcp_tools), tool_names)
-        else:
-            logger.info("[MCP] 未找到新的 MCP 工具")
-
-        total = len(self.tool_registry.get_all_tools())
-        logger.info("[MCP] 重载完成 | 清除=%d | 加载=%d | 总计=%d",
-                    cleared, len(mcp_tools) if mcp_tools else 0, total)
-        return {"cleared": cleared, "loaded": len(mcp_tools), "total": total}
+    async def _apply_mcp_tools(self, servers: dict) -> dict:
+        tools, reports = await discover_mcp_tools(servers)
+        candidate = self.tool_registry.with_mcp_tools(tools)
+        counts = candidate.mcp_counts()
+        for report in reports:
+            report.tool_count = counts[report.server_name]
+        result = {
+            "applied": True,
+            "cleared": sum(self.tool_registry.mcp_counts().values()),
+            "loaded": sum(counts.values()),
+            "total": len(candidate.get_all_tools()),
+            "servers": [report.model_dump() for report in reports],
+        }
+        # 普通查询和聊天无需获取写锁，始终能看到一份完整的注册表。
+        self.tool_registry = candidate
+        return result
 
     async def close(self) -> None:
         """关闭 Agent，释放资源（应用关闭时调用）"""
@@ -150,13 +174,14 @@ class ReActAgent:
         yield {"type": "start", "data": {"conversation_id": conversation_id}}
 
         # ---- Step 2: 准备工具 + 清理过期工具调用 ----
-        tools = self.tool_registry.get_langchain_tools(selected_tools)
-        interrupt_on = self.tool_registry.get_interrupt_on_map(selected_tools)
+        registry = self.tool_registry
+        tools = registry.get_langchain_tools(selected_tools)
+        interrupt_on = registry.get_interrupt_on_map(selected_tools)
         logger.info("[Run][Step2] 工具: %s | 需审批: %s",
                     [t.name for t in tools], list(interrupt_on.keys()) or "(无)")
 
         cleaned = await auto_reject_pending_tools(
-            self.tool_registry, self.checkpointer, conversation_id
+            registry, self.checkpointer, conversation_id
         )
         if cleaned:
             logger.warning("[Run][Step2] 检测到未完成的工具调用，已自动清理")
@@ -169,7 +194,7 @@ class ReActAgent:
             interrupt_on=interrupt_on,
         )
         config = {
-            "callbacks": [ToolMetricsCallback(self.metrics, self.tool_registry.tool_sources())],
+            "callbacks": [ToolMetricsCallback(self.metrics, registry.tool_sources())],
             "recursion_limit": settings.MAX_ITERATIONS * 2 + 5,
             "configurable": {"thread_id": conversation_id},
         }
@@ -243,8 +268,9 @@ class ReActAgent:
         logger.info("[Resume] conversation_id=%s | 收到 %d 个决策",
                     conversation_id, len(decisions))
 
-        tools = self.tool_registry.get_langchain_tools()
-        interrupt_on = self.tool_registry.get_interrupt_on_map()
+        registry = self.tool_registry
+        tools = registry.get_langchain_tools()
+        interrupt_on = registry.get_interrupt_on_map()
         agent_graph = build_agent_graph(
             tools=tools,
             system_prompt=DEFAULT_SYSTEM_PROMPT,
@@ -252,7 +278,7 @@ class ReActAgent:
             interrupt_on=interrupt_on,
         )
         config = {
-            "callbacks": [ToolMetricsCallback(self.metrics, self.tool_registry.tool_sources())],
+            "callbacks": [ToolMetricsCallback(self.metrics, registry.tool_sources())],
             "recursion_limit": settings.MAX_ITERATIONS * 2 + 5,
             "configurable": {"thread_id": conversation_id},
         }

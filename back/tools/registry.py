@@ -13,6 +13,7 @@
 """
 
 import logging
+from collections import Counter
 from hashlib import sha256
 from typing import Dict, List, Optional, Any, Tuple
 
@@ -84,6 +85,19 @@ class ToolRegistry:
         """Snapshot sources when the graph is built, including across MCP reloads."""
         return {name: (self._original_names.get(name, name), self._tool_server_map.get(name, ""))
                 for name in self._tools}
+
+    def mcp_counts(self) -> Counter[str]:
+        """按最终注册名计数，排除内置工具。"""
+        return Counter(self._tool_server_map.values())
+
+    def with_mcp_tools(self, tools: List[Tuple[BaseTool, str]]) -> "ToolRegistry":
+        """旧表继续供正在执行的请求使用，内置工具保留运行时审批配置。"""
+        candidate = ToolRegistry()
+        candidate.register_builtin_tools()
+        for name in self._builtin_names:
+            candidate.set_approval(name, self._approval_config[name])
+        candidate.register_mcp_tools(tools)
+        return candidate
 
     def register_builtin_tools(self) -> None:
         """

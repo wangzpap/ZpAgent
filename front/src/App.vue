@@ -35,6 +35,7 @@
         @rename="handleRenameConversation"
         @pin="handlePinConversation"
         @unpin="handleUnpinConversation"
+        @tools-changed="loadTools"
       />
 
       <!-- 主区域：聊天视图（含消息列表 + 输入框 + 工具选择器） -->
@@ -58,6 +59,10 @@
       </div>
     </main>
     <ToolMetrics v-if="isMetricsPage" />
+    <div v-if="toolsReadFailed" class="tools-read-error" role="alert">
+      工具列表读取失败
+      <button @click="loadTools">重新读取工具</button>
+    </div>
   </div>
 </template>
 
@@ -95,6 +100,8 @@ const currentConversationId = ref(null) // 当前选中的会话 ID
 const messages = ref([])               // 当前会话的消息列表
 const availableTools = ref([])         // 后端可用工具列表
 const selectedTools = ref([])          // 用户选中的工具名称列表
+const toolsReadFailed = ref(false)
+let toolsRequest = 0
 const isLoading = ref(false)           // 是否正在等待 AI 响应
 const pendingActions = ref(null)       // HITL 待审批的工具调用列表（null 表示无审批）
 let abortController = null             // 用于取消进行中的请求
@@ -313,16 +320,25 @@ async function loadConversations() {
  * 后端启动可能比前端慢，因此最多重试 3 次，间隔 2 秒
  */
 async function loadTools() {
+  const request = ++toolsRequest
+  toolsReadFailed.value = false
   const MAX_RETRIES = 3
   for (let i = 0; i < MAX_RETRIES; i++) {
+    if (request !== toolsRequest) return
     try {
       const tools = await fetchTools()
+      if (request !== toolsRequest) return
+      // 删除同名服务后，原来带别名的工具可能接管旧名称。
+      const previous = new Map(availableTools.value.map(t => [t.name, t]))
+      const current = new Map(tools.map(t => [t.name, t]))
+      selectedTools.value = selectedTools.value.filter(name => {
+        const before = previous.get(name)
+        const after = current.get(name)
+        return before && after && before.tool_type === after.tool_type && before.server_name === after.server_name
+      })
       availableTools.value = tools
       // 将后端返回的中文显示名称注册到全局响应式映射表
       registerToolDisplayNames(tools)
-      // 过滤掉不存在的工具名（后端工具变更后可能残留旧名称）
-      const validNames = new Set(tools.map((t) => t.name))
-      selectedTools.value = selectedTools.value.filter((n) => validNames.has(n))
       return
     } catch (e) {
       console.error(`加载工具列表失败 (第 ${i + 1} 次):`, e)
@@ -331,6 +347,7 @@ async function loadTools() {
       }
     }
   }
+  if (request === toolsRequest) toolsReadFailed.value = true
 }
 
 // ============================================
@@ -772,3 +789,27 @@ async function handleApprovalSubmit(decisions) {
   }
 }
 </script>
+
+<style scoped>
+.tools-read-error {
+  position: fixed;
+  z-index: 1010;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  padding: 10px 16px;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tools-read-error button {
+  cursor: pointer;
+  color: var(--accent);
+  margin-left: 10px;
+  background: none;
+  border: 0;
+}
+</style>

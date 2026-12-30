@@ -1,8 +1,16 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { checkMcpAccess } from './mcpAccess.js'
+
+function guardMcp(server) {
+  server.middlewares.use(checkMcpAccess)
+}
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    { name: 'local-mcp-config', configureServer: guardMcp, configurePreviewServer: guardMcp },
+  ],
   server: {
     port: 5173,
     // 将 /api 请求代理到后端服务

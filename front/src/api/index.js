@@ -31,7 +31,10 @@ async function request(url, options) {
   const res = await fetch(url, options)
   const json = await res.json()
   if (json.code !== 0) {
-    throw new Error(json.msg || '请求失败')
+    const error = new Error(json.msg || '请求失败')
+    error.code = json.code
+    error.errors = json.data?.errors ?? []
+    throw error
   }
   return json
 }
@@ -145,6 +148,18 @@ export async function fetchTools() {
 export async function reloadTools() {
   const result = await request(`${BASE}/tools/reload`, { method: 'POST' })
   return result.extra
+}
+
+export function fetchMcpConfig() {
+  return request(`${BASE}/config/mcp`, { cache: 'no-store' })
+}
+
+export function saveMcpConfig(config) {
+  return request(`${BASE}/config/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  })
 }
 
 // ============================================

@@ -22,6 +22,8 @@ FastAPI 路由体系说明：
   POST /api/conversations/{id}/messages/batch-delete — 批量删除消息
   GET  /api/tools                               — 获取可用工具列表
   POST /api/tools/reload                        — 热重载 MCP 工具
+  GET  /api/config/mcp                          — 查询本机 MCP 配置及工具数
+  POST /api/config/mcp                          — 保存配置并重载工具
   GET  /api/config/llm                          — 获取当前 LLM 配置（密钥脱敏）
   POST /api/config/llm                          — 保存 LLM 配置到 .env 文件
   GET  /api/config/middleware                   — 获取当前中间件配置（摘要压缩等）
@@ -40,6 +42,9 @@ from fastapi.responses import StreamingResponse
 from entity import ChatRequest, DecideRequest, RenameRequest, LlmConfigRequest, BatchDeleteRequest, MiddlewareConfigRequest
 from entity.common.api_response import ApiResponse
 from services.config_service import ConfigService
+from entity.common.mcp_config import McpConfigError, McpFieldError
+from routers.mcp_access import is_local_mcp_request, deny_mcp_access
+from services.mcp_config_service import parse_json
 
 logger = logging.getLogger(__name__)
 
@@ -374,7 +379,10 @@ async def reload_tools(req: Request):
         }
     """
     agent = req.app.state.agent
-    result = await agent.reload_mcp_tools()
+    try:
+        result = await agent.reload_mcp_tools()
+    except McpConfigError as exc:
+        return ApiResponse.fail(exc.code, str(exc))
     return ApiResponse.ok(extra={
         "cleared": result["cleared"],   # 被清除的旧 MCP 工具数量
         "loaded": result["loaded"],     # 新加载的 MCP 工具数量
@@ -496,3 +504,33 @@ async def save_middleware_config(request: MiddlewareConfigRequest):
         return ApiResponse.ok(msg="中间件配置已保存并立即生效")
     except FileNotFoundError as e:
         return ApiResponse.fail(404, str(e))
+
+# ============================================
+# 本机 MCP 配置
+# ============================================
+@router.get("/config/mcp")
+async def get_mcp_config(req: Request):
+    if not is_local_mcp_request(req):
+        return deny_mcp_access()
+    try:
+        config, counts = await req.app.state.agent.get_mcp_config()
+    except McpConfigError as exc:
+        return ApiResponse.fail(exc.code, str(exc))
+    return ApiResponse.ok(data=config, extra={"tool_counts": counts})
+
+
+@router.post("/config/mcp")
+async def save_mcp_config(req: Request):
+    # 手动读取请求体，确保鉴别来源在先，并保留重复键以供校验。
+    if not is_local_mcp_request(req):
+        return deny_mcp_access()
+    try:
+        if req.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise McpConfigError.invalid([McpFieldError(path=[], message="请提交 JSON 配置")])
+        data = parse_json(await req.body())
+        config, report = await req.app.state.agent.save_mcp_config(data)
+    except McpConfigError as exc:
+        details = {"errors": [e.model_dump() for e in exc.errors]} if exc.errors else None
+        return ApiResponse.fail(exc.code, str(exc), data=details)
+    msg = "配置已保存" if report["applied"] else "配置已保存，工具未更新，请尝试手动刷新"
+    return ApiResponse.ok(data=config, extra=report, msg=msg)

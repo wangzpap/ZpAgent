@@ -17,7 +17,7 @@
 <template>
   <Teleport to="body">
     <Transition name="settings-dialog">
-      <div v-if="visible" class="settings-overlay" @click.self="$emit('close')">
+      <div v-if="visible" class="settings-overlay" @click.self="!saving && $emit('close')">
         <div class="settings-dialog">
           <!-- 弹窗头部 -->
           <div class="settings-header">
@@ -31,10 +31,10 @@
               </div>
               <div>
                 <h2 class="settings-title">系统设置</h2>
-                <p class="settings-subtitle">配置保存后立即生效，无需重启服务</p>
+                <p class="settings-subtitle">{{ activeNav === 'mcp' ? '管理本机 MCP 配置，保存后重新加载工具' : '配置保存后立即生效，无需重启服务' }}</p>
               </div>
             </div>
-            <button class="settings-close-btn" @click="$emit('close')" title="关闭">
+            <button class="settings-close-btn" @click="$emit('close')" title="关闭" :disabled="saving">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    stroke-width="2" stroke-linecap="round">
                 <line x1="18" y1="6" x2="6" y2="18"/>
@@ -52,6 +52,7 @@
                 :key="item.key"
                 class="nav-item"
                 :class="{ active: activeNav === item.key }"
+                :disabled="saving"
                 @click="activeNav = item.key"
               >
                 <span class="nav-icon" v-html="item.icon"></span>
@@ -75,6 +76,13 @@
                 @toast="showToast"
                 @saving="v => saving = v"
               />
+              <McpSettings
+                v-show="activeNav === 'mcp'"
+                ref="mcpSettingsRef"
+                :active="activeNav === 'mcp'"
+                @saving="v => saving = v"
+                @tools-changed="$emit('tools-changed')"
+              />
             </div>
           </div>
 
@@ -97,14 +105,15 @@
             </Transition>
             <div class="settings-actions">
               <button class="settings-cancel-btn" @click="$emit('close')" :disabled="saving">
-                取消
+                {{ activeNav === 'mcp' ? '关闭' : '取消' }}
               </button>
-              <button class="settings-save-btn" @click="handleSave" :disabled="saving">
+              <button class="settings-save-btn" @click="handleSave"
+                      :disabled="saving || (activeNav === 'mcp' && !mcpSettingsRef?.ready)">
                 <span v-if="saving" class="save-loading">
                   <span class="spinner"></span>
                   保存中...
                 </span>
-                <span v-else>保存配置</span>
+                <span v-else>{{ activeNav === 'mcp' ? '保存并加载' : '保存配置' }}</span>
               </button>
             </div>
           </div>
@@ -115,15 +124,16 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
 import ModelSettings from './settings/ModelSettings.vue'
 import CompressionSettings from './settings/CompressionSettings.vue'
+import McpSettings from './settings/McpSettings.vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'tools-changed'])
 
 // ---- 导航配置 ----
 // 新增板块时：1. 创建组件  2. 在此数组注册  3. 在 template 中添加 v-show 渲染
@@ -138,6 +148,11 @@ const navItems = [
     label: '对话压缩',
     icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="7.5 4.21 12 6.81 16.5 4.21"/><polyline points="7.5 19.79 7.5 14.6 3 12"/><polyline points="21 12 16.5 14.6 16.5 19.79"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
   },
+  {
+    key: 'mcp',
+    label: 'MCP 服务',
+    icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h1M7 17.5h1"/></svg>',
+  },
 ]
 
 // ---- 状态 ----
@@ -147,6 +162,16 @@ const saving = ref(false)
 // 子组件引用（用于调用 save 方法）
 const modelSettingsRef = ref(null)
 const compressionSettingsRef = ref(null)
+const mcpSettingsRef = ref(null)
+let closeTimer
+watch(activeNav, () => {
+  clearTimeout(closeTimer)
+  toastMessage.value = ''
+})
+onBeforeUnmount(() => {
+  clearTimeout(closeTimer)
+  clearTimeout(toastTimer)
+})
 
 // ---- Toast 提示 ----
 const toastMessage = ref('')
@@ -165,6 +190,7 @@ function showToast(message, type = 'success') {
 // ---- 弹窗打开/关闭 ----
 watch(() => props.visible, (newVal) => {
   if (!newVal) {
+    clearTimeout(closeTimer)
     toastMessage.value = ''
     saving.value = false
     return
@@ -175,6 +201,8 @@ watch(() => props.visible, (newVal) => {
 
 // ---- 保存当前板块 ----
 async function handleSave() {
+  if (saving.value) return
+  if (activeNav.value === 'mcp') return mcpSettingsRef.value?.save()
   let success = false
   if (activeNav.value === 'model' && modelSettingsRef.value) {
     success = await modelSettingsRef.value.save()
@@ -182,7 +210,8 @@ async function handleSave() {
     success = await compressionSettingsRef.value.save()
   }
   if (success) {
-    setTimeout(() => emit('close'), 1500)
+    clearTimeout(closeTimer)
+    closeTimer = setTimeout(() => emit('close'), 1500)
   }
 }
 </script>
@@ -207,6 +236,8 @@ async function handleSave() {
 }
 
 .settings-dialog {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
   width: 860px;
   height: 620px;
   background: var(--bg-card);
@@ -381,6 +412,7 @@ async function handleSave() {
 /* ---- 内容面板 ---- */
 .settings-content {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   padding: 20px 24px;
 }
@@ -526,5 +558,12 @@ async function handleSave() {
 .toast-leave-to {
   opacity: 0;
   transform: translateY(-8px);
+}
+@media (max-width: 720px) {
+  .settings-main { flex-direction: column; }
+  .settings-nav { width: 100%; flex-direction: row; padding: 8px; }
+  .nav-item { justify-content: center; padding: 8px 4px; gap: 5px; }
+  .settings-content { padding: 14px; }
+  .settings-footer, .settings-header { padding: 12px 14px; }
 }
 </style>

@@ -131,6 +131,7 @@
     <SettingsDialog
       :visible="showSettings"
       @close="showSettings = false"
+      @tools-changed="$emit('tools-changed')"
     />
   </aside>
 </template>
@@ -145,7 +146,7 @@ const props = defineProps({
   currentId:     { type: String, default: null },
 })
 
-const emit = defineEmits(['select', 'new-chat', 'delete', 'rename', 'pin', 'unpin'])
+const emit = defineEmits(['select', 'new-chat', 'delete', 'rename', 'pin', 'unpin', 'tools-changed'])
 
 // ---- 设置弹窗状态 ----
 const showSettings = ref(false)

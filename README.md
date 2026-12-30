@@ -273,6 +273,8 @@ curl -N http://localhost:8000/api/chat \
 | `POST` | `/api/conversations/{conversation_id}/messages/batch-delete` | 批量删除消息（级联删除最早匹配消息及其后所有消息） |
 | `GET` | `/api/tools` | 获取可用工具列表（含 tool_type、server_name） |
 | `POST` | `/api/tools/reload` | 热重载 MCP 工具 |
+| `GET` | `/api/config/mcp` | 本机读取脱敏配置和各服务的已加载工具数 |
+| `POST` | `/api/config/mcp` | 本机保存整份服务配置，返回逐台加载结果 |
 | `GET` | `/api/tool-metrics` | 按时间范围查询逐工具汇总（`hours`） |
 | `GET` | `/api/tool-metrics/runs` | 分页查询指定工具的调用明细（`name`、`server`、`hours`、`offset`、`failed_only`） |
 | `GET` | `/api/config/llm` | 获取当前 LLM 配置（密钥脱敏） |
@@ -296,9 +298,25 @@ curl 'http://localhost:8000/api/tool-metrics/runs?name=base64_tool&hours=24&fail
 
 ### 接入 MCP 工具
 
-参考 [MCP 配置模板](back/mcp_servers.example.json) 创建 `back/mcp_servers.json`。在 `mcpServers` 下为每个服务指定唯一名称和 `transport`。例如，使用 `stdio` 时填写启动命令与参数，使用 `sse` 时填写服务 URL。MCP 工具默认需要人工审批。
+在本机打开 [ZpAgent](http://localhost:5173)，进入「系统设置 → MCP 服务」。用表单添加服务，或切换到 JSON 编辑完整的 `mcpServers`。保存后面板会列出每台服务的工具数或失败原因。加载失败的配置也会保存，可修改后重试。工具选择器自动更新。
 
-后端运行时，修改服务配置后可重新加载，再查询可用工具。
+| 连接方式 | 配置要点 |
+| --- | --- |
+| `stdio` | 填写命令，每行一个参数，可设置 `env`。**保存时发现工具就会启动本机进程**，只使用可信命令。聊天中调用 MCP 工具仍默认需要人工审批。 |
+| `sse`、`streamable_http` | 填写 HTTP 或 HTTPS 地址，按需设置 `headers` |
+| `websocket` | 填写 WS 或 WSS 地址，不支持 `headers` |
+
+`env` 和 `headers` 的值回显为 `******`。同一服务的同一凭据键留空或保留掩码可沿用原值，删除键会移除凭据，服务改名后需重新填写。URL、命令参数和扩展字段不会脱敏。**磁盘配置为明文**，默认的 `back/mcp_servers.json` 已纳入 Git。使用真实凭据前，建议在 `back/.env` 将 `MCP_CONFIG_PATH` 指向仓库外的私有文件并重启后端。
+
+配置接口只接受可信本机来源，无需令牌，仍可配置远程服务。Vite 和后端都检查回环连接、Host 和来源，默认使用本机 5173 和 8000 端口。升级时先重启 Vite 再启动新后端。自建代理请勿向外转发这两个接口。本机命令行可显式带上可信来源读取配置。
+
+```bash
+curl -H 'Origin: http://localhost:5173' http://localhost:8000/api/config/mcp
+```
+
+GET 返回 `data.mcpServers` 和 `extra.tool_counts`。POST 使用同一来源和 `Content-Type: application/json`，仅提交完整的 `data` 对象，提交空的 `mcpServers` 会移除所有服务。业务码 `code=0` 表示写入成功，`extra.applied=true` 时查看 `extra.servers` 中的 `server_name`、`status`、`tool_count` 和 `error`。若为 `false`，旧工具仍可用，可手动刷新。访问受限返回 403，文件损坏返回 409，校验失败返回 422 和 `data.errors`，文件读写失败返回 500。以上均为响应体中的业务码。
+
+也可参考 [MCP 配置模板](back/mcp_servers.example.json) 手工编辑文件，保存后通过工具选择器的刷新按钮或以下命令重新加载。
 
 ```bash
 curl -X POST http://localhost:8000/api/tools/reload
@@ -326,10 +344,11 @@ def count_characters(text: str) -> int:
 
 ### 回归验证
 
-在仓库根目录运行后端测试和前端生产构建。
+在仓库根目录运行后端测试、前端测试和生产构建。
 
 ```bash
 (cd back && venv/bin/python -m unittest discover -s tests -v)
+node --test front/tests/*.test.js
 npm --prefix front run build
 ```
 
